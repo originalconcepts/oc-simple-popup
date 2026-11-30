@@ -3,7 +3,7 @@
  * Plugin Name: OC Popup (פופ אפ פשוט)
  * Plugin URI: https://github.com/originalconcepts/oc-simple-popup
  * Description: תוסף פופ אפ פשוט — תמונה או מוצרים, בחירת עמודים בחיפוש, קוקי לשליטה בתדירות.
- * Version: 1.12.0
+ * Version: 1.13.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: OC Pluginz
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // The suite's shared admin chrome (one "OC Pluginz" menu for every OC plugin on the site); the newest bundled copy wins.
 require_once __DIR__ . '/oc-pluginz/loader.php';
 
-define( 'OSP_VERSION', '1.12.0' );
+define( 'OSP_VERSION', '1.13.0' );
 define( 'OSP_BASENAME', plugin_basename( __FILE__ ) );
 
 require_once __DIR__ . '/includes/hub/class-osp-hub.php';
@@ -31,6 +31,9 @@ class OSP_Simple_Popup {
 
 	const CPT   = 'osp_popup';
 	const NONCE = 'osp_popup_save';
+
+	/** Cookie that marks a shopper who has completed an order in this browser / app. */
+	const ORDERED_COOKIE = 'osp_ordered';
 
 	public function __construct() {
 		add_action( 'init', array( $this, 'register_cpt' ) );
@@ -47,6 +50,7 @@ class OSP_Simple_Popup {
 		add_filter( 'manage_' . self::CPT . '_posts_columns', array( $this, 'admin_columns' ) );
 		add_action( 'manage_' . self::CPT . '_posts_custom_column', array( $this, 'admin_column_content' ), 10, 2 );
 		add_action( 'wp_footer', array( $this, 'render_popups' ) );
+		add_action( 'template_redirect', array( $this, 'mark_ordered' ) );
 	}
 
 	/* ---------------- Admin: CPT ---------------- */
@@ -130,6 +134,8 @@ class OSP_Simple_Popup {
 			'exclude'         => array(),
 			'device'          => 'both',
 			'freq'            => '',
+			'audience'        => 'all',
+			'hide_ordered'    => '0',
 			'cookie_days'     => 1,
 			'chain_next'      => '0',
 			'size'            => 'auto',
@@ -433,6 +439,24 @@ class OSP_Simple_Popup {
 		</div>
 
 		<div class="osp-field">
+			<label class="osp-label">למי להציג</label>
+			<label style="margin-inline-end:16px"><input type="radio" name="osp[audience]" value="all" <?php checked( $m['audience'], 'all' ); ?>> לכולם</label>
+			<label style="margin-inline-end:16px"><input type="radio" name="osp[audience]" value="app" <?php checked( $m['audience'], 'app' ); ?>> רק בתוך האפליקציה</label>
+			<label><input type="radio" name="osp[audience]" value="web" <?php checked( $m['audience'], 'web' ); ?>> רק מחוץ לאפליקציה</label>
+			<?php if ( function_exists( 'oc_webapp_is_in_app' ) ) : ?>
+				<p class="description">זיהוי האפליקציה נעשה על ידי התוסף OC Webapp (פעיל באתר).</p>
+			<?php else : ?>
+				<p class="description"><strong>התוסף OC Webapp לא פעיל באתר, ולכן פופ אפ "רק בתוך האפליקציה" לא יוצג.</strong></p>
+			<?php endif; ?>
+		</div>
+
+		<div class="osp-field">
+			<label class="osp-label">לקוחות שכבר הזמינו</label>
+			<label><input type="checkbox" name="osp[hide_ordered]" value="1" <?php checked( $m['hide_ordered'], '1' ); ?>> להסתיר ממי שכבר ביצע הזמנה</label>
+			<p class="description">אחרי הזמנה שהושלמה הפופ אפ לא יוצג שוב באותו דפדפן / באותה אפליקציה. מתאים לקופון להזמנה ראשונה. דורש ווקומרס.</p>
+		</div>
+
+		<div class="osp-field">
 			<label class="osp-label">אחרי שגולש סגר את הפופ אפ — מתי להציג לו שוב</label>
 			<label style="display:block;margin-bottom:6px"><input type="radio" name="osp[freq]" value="load" <?php checked( $m['freq'], 'load' ); ?>> בכל טעינת עמוד</label>
 			<label style="display:block;margin-bottom:6px"><input type="radio" name="osp[freq]" value="session" <?php checked( $m['freq'], 'session' ); ?>> בביקור הבא (אחרי סגירת הדפדפן)</label>
@@ -649,6 +673,10 @@ class OSP_Simple_Popup {
 		if ( isset( $in['device'] ) && in_array( $in['device'], array( 'both', 'desktop', 'mobile' ), true ) ) {
 			$device = $in['device'];
 		}
+		$audience = 'all';
+		if ( isset( $in['audience'] ) && in_array( $in['audience'], array( 'all', 'app', 'web' ), true ) ) {
+			$audience = $in['audience'];
+		}
 		$cta_radius = 'soft';
 		if ( isset( $in['cta_radius'] ) && in_array( $in['cta_radius'], array( 'square', 'soft', 'round' ), true ) ) {
 			$cta_radius = $in['cta_radius'];
@@ -672,6 +700,8 @@ class OSP_Simple_Popup {
 			'freq'            => ( isset( $in['freq'] ) && in_array( $in['freq'], array( 'load', 'session', 'days' ), true ) ) ? $in['freq'] : 'days',
 			'cookie_days'     => isset( $in['cookie_days'] ) ? max( 1, min( 365, absint( $in['cookie_days'] ) ) ) : 1,
 			'chain_next'      => ( isset( $in['chain_next'] ) && '1' === $in['chain_next'] ) ? '1' : '0',
+			'audience'        => $audience,
+			'hide_ordered'    => ( isset( $in['hide_ordered'] ) && '1' === $in['hide_ordered'] ) ? '1' : '0',
 			'size'            => ( isset( $in['size'] ) && 'custom' === $in['size'] ) ? 'custom' : 'auto',
 			'max_width'       => isset( $in['max_width'] ) ? max( 200, min( 2000, absint( $in['max_width'] ) ) ) : 600,
 			'bg_color'        => $hex( 'bg_color', '#ffffff' ),
@@ -1152,6 +1182,32 @@ JS;
 		$this->print_js();
 	}
 
+	/**
+	 * On the WooCommerce "order received" page, remember that this shopper has ordered.
+	 * Popups set to "hide from those who already ordered" read the cookie client-side,
+	 * so it keeps working on cached pages. Set by the server (not JS) so it is long-lived.
+	 */
+	public function mark_ordered() {
+		if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-received' ) || headers_sent() ) {
+			return;
+		}
+		if ( isset( $_COOKIE[ self::ORDERED_COOKIE ] ) ) {
+			return;
+		}
+		$order = wc_get_order( absint( get_query_var( 'order-received' ) ) );
+		$key   = isset( $_GET['key'] ) ? wc_clean( wp_unslash( $_GET['key'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		if ( ! $order || ! $key || ! hash_equals( $order->get_order_key(), $key ) || $order->has_status( array( 'failed', 'cancelled' ) ) ) {
+			return;
+		}
+		setcookie( self::ORDERED_COOKIE, '1', array(
+			'expires'  => time() + 400 * DAY_IN_SECONDS,
+			'path'     => '/',
+			'secure'   => is_ssl(),
+			'httponly' => false, // Read by the popup script.
+			'samesite' => 'Lax',
+		) );
+	}
+
 	private function print_popup( $popup, $m ) {
 		$style = 'auto' === $m['size']
 			? 'max-width:min(90vw,640px);'
@@ -1179,8 +1235,9 @@ JS;
 		$close_classes = 'osp-close osp-close--' . ( 'right' === $m['close_pos'] ? 'right' : 'left' )
 			. ' osp-close--' . ( 'dark' === $m['close_style'] ? 'dark' : 'light' );
 		$device = in_array( $m['device'], array( 'desktop', 'mobile' ), true ) ? $m['device'] : 'both';
+		$audience = in_array( $m['audience'], array( 'app', 'web' ), true ) ? $m['audience'] : 'all';
 		?>
-		<div class="osp-overlay" data-popup="<?php echo (int) $popup->ID; ?>" data-freq="<?php echo esc_attr( $m['freq'] ); ?>" data-days="<?php echo 'days' === $m['freq'] ? (int) $m['cookie_days'] : 0; ?>" data-device="<?php echo esc_attr( $device ); ?>" data-expires="<?php echo (int) self::expiry_ts( $m ); ?>" data-next="<?php echo '1' === $m['chain_next'] ? '1' : '0'; ?>" role="dialog" aria-modal="true" aria-hidden="true">
+		<div class="osp-overlay" data-popup="<?php echo (int) $popup->ID; ?>" data-freq="<?php echo esc_attr( $m['freq'] ); ?>" data-days="<?php echo 'days' === $m['freq'] ? (int) $m['cookie_days'] : 0; ?>" data-device="<?php echo esc_attr( $device ); ?>" data-audience="<?php echo esc_attr( $audience ); ?>" data-hide-ordered="<?php echo '1' === $m['hide_ordered'] ? '1' : '0'; ?>" data-expires="<?php echo (int) self::expiry_ts( $m ); ?>" data-next="<?php echo '1' === $m['chain_next'] ? '1' : '0'; ?>" role="dialog" aria-modal="true" aria-hidden="true">
 			<div class="<?php echo esc_attr( $box_classes ); ?>" style="<?php echo esc_attr( $style ); ?>">
 				<button type="button" class="<?php echo esc_attr( $close_classes ); ?>" aria-label="סגירה">&times;</button>
 				<?php if ( $m['title'] ) : ?>
@@ -1305,6 +1362,9 @@ JS;
 			function init(){
 				var isMobile = window.matchMedia('(max-width: 768px)').matches;
 				var nowSec = Math.floor(Date.now() / 1000);
+				// OC Webapp tags <html> with this class inside the app's WebView (client-side, cache-safe).
+				var inApp = /(^|\s)oc-webapp(\s|$)/.test(document.documentElement.className);
+				var hasOrdered = !!getCookie(<?php echo wp_json_encode( self::ORDERED_COOKIE ); ?>);
 				var overlays = document.querySelectorAll('.osp-overlay');
 				for (var i = 0; i < overlays.length; i++) {
 					var ov = overlays[i];
@@ -1313,6 +1373,10 @@ JS;
 					var device = ov.getAttribute('data-device') || 'both';
 					if (device === 'desktop' && isMobile) { continue; }
 					if (device === 'mobile' && !isMobile) { continue; }
+					var audience = ov.getAttribute('data-audience') || 'all';
+					if (audience === 'app' && !inApp) { continue; }
+					if (audience === 'web' && inApp) { continue; }
+					if (ov.getAttribute('data-hide-ordered') === '1' && hasOrdered) { continue; }
 					queue.push(ov);
 				}
 				showFrom(0);
